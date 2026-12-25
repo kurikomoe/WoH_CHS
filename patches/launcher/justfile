@@ -1,5 +1,5 @@
-setup:
-    cmake -S . -B build -A x64
+setup original:
+    cmake -S . -B build -A x64 "-DWOH_GAME_EXE={{original}}"
 
 release:
     cmake --build build --config Release
@@ -12,11 +12,3 @@ test: release
 
 package: test
     cpack --config build/CPackConfig.cmake -C Release -B build
-
-run: release
-    cmake --install build --config Release --prefix ../../Game
-    ../../Game/WoH_CHS.exe
-
-dev: build
-    cmake --install build --config Debug --prefix ../../Game
-    ../../Game/WoH_CHS.exe

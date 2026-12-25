@@ -1,5 +1,4 @@
 #include "resources.h"
-#include "../data/remapped.h"
 
 #include <algorithm>
 #include <cstring>
@@ -80,12 +79,8 @@ Resources::Resources(const fs::path& dir, const fs::path& assets)
         throw std::runtime_error("unknown script format");
 
     const auto folder = assets / "fonts";
-    if (fs::exists(folder / "remapped.txt")) {
-        translation = loadFile(folder / "remapped.txt");
-    } else {
-        const auto& embedded = bin2cpp::getRemappedTxtFile();
-        translation.assign(embedded.getBuffer(), embedded.getBuffer() + embedded.getSize());
-    }
+    // The remapping and font pages are generated as a pair.
+    translation = loadFile(folder / "remapped.txt");
     if (std::count(translation.begin(), translation.end(), '\n') != 24134 ||
         std::find(translation.begin(), translation.end(), '\0') != translation.end())
         throw std::runtime_error("invalid remapped.txt");

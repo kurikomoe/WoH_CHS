@@ -1,22 +1,27 @@
-魔法使之夜 Steam 简体中文补丁（x64，SIG 扫描版）
+魔法使之夜 Steam 简体中文补丁 2.0.0（Windows x64）
+适用游戏版本为 Steam ver 1.2（Build 27223256）。
 
-适用于 Windows 上的 Steam 正版，已在 ver 1.2（Build 27223256）测试。
-译文来自澄空汉化组 Switch 版，KurikoMoe 移植。感谢 sprinox 提供字体对齐和章节标题修正。
-项目 https://github.com/kurikomoe/WoH_CHS/pull/4 。版权归原权利人所有。
+安装
+1. 退出游戏，等待 Steam 完成更新。若曾为旧补丁设置过 Steam 启动选项，请清除这些选项。
+2. 在 Steam 库里右键《魔法使之夜》，选择「管理」→「浏览本地文件」。
+3. 将压缩包内的全部内容解压到打开的目录，确认覆盖 WoH.exe 和其他同名文件。
+4. 在 Steam 点击「开始游戏」，使用简体中文。若刚切换语言，请退出游戏后重新启动。
 
-安装与启动
-1. 退出游戏。若曾安装覆盖主程序的旧版补丁，请先恢复 Steam 原版 WoH.exe。
-2. 将本压缩包内容解压到 WoH.exe 所在目录。若已有同名文件或 fonts 目录，请先备份。
-3. 登录并保持 Steam 运行，双击 WoH_CHS.exe。游戏内使用简体中文，切换语言后需退出并重新启动汉化启动器。
-4. 标题栏出现“澄空汉化／KurikoMoe 移植”表示挂钩成功。直接从 Steam 启动 WoH.exe 仍为原版。
+标题栏出现「澄空汉化／KurikoMoe 移植」表示补丁已加载。
+请将 WoH_data.dll、steam_appid.txt、fonts 和 chapters 保留在 WoH.exe 旁。
+译文、字库及四张章节标题修正已配套提供，无需另打补丁。
 
-请保留配套的 fonts/remapped.txt 和 50 张字图。chapters 包含四张章节图的修正，
-启动时仅合并简中部分，保留新版的其他语言，无需运行 DeltaPatcher。移走 chapters 可单独关闭章节修正。
-steam_appid.txt 指明游戏 ID 2052410，
-使独立启动时 Steam 不会重新拉起未加载汉化的游戏进程。本包不含游戏主程序，也不覆盖 HFA 资源包。
+遇到问题
+游戏目录需要写入权限。运行时会生成临时文件 WoH.runtime.exe，正常退出后自动清理。
+若提示文件已存在，请确认游戏进程都已退出，再将残留的 WoH.runtime.exe 移出游戏目录。
+反馈问题时请附上游戏版本和游戏目录内的 WoH_CHS.log。
+Steam 更新可能覆盖补丁。若游戏版本已变，请先确认新版补丁的兼容性。
 
-排查与卸载
-若更新后不能使用，请查看游戏目录的 WoH_CHS.log。正常情况下有 Hooks installed 和
-script_text_zc.ctd replaced 记录。缺失或重复的代码特征会停用替换，请保留日志供排查。
-Chapter images: 4/4 ready 表示四张修正已准备好。显示 0/4 时使用原版章节图，译文和字体仍可用。
-卸载时退出游戏，移除本包添加的文件、fonts、chapters 目录和日志。如有安装前备份，请恢复原文件。
+还原
+退出游戏，在 Steam 的「属性」→「已安装文件」中选择「验证游戏文件的完整性」即可恢复原版主程序。
+如需清理残留文件，请移除本补丁添加的 DLL、steam_appid.txt、资源目录、说明和日志。
+若安装前已有同名文件，请恢复自己的备份。
+
+译文来自澄空汉化组 Switch 版，由 KurikoMoe 移植。感谢 sprinox 提供字体对齐及章节标题修正。
+项目地址 https://github.com/kurikomoe/WoH_CHS
+版权归原权利人所有。
