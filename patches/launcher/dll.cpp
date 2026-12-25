@@ -1,83 +1,72 @@
-#include <windows.h>
-#include <iterator>
-#include <fstream>
-
-#include "utils/log.h"
-// #include "hooks/media.hpp"
-// #include "hooks/readfile.hpp"
-// #include "hooks/getfilesizeex.hpp"
-// #include "hooks/findentry.hpp"
-// #include "hooks/readdisk.hpp"
-// #include "hooks/movieplay.hpp"
+#include "hooks/hookbase.h"
 #include "hooks/createwindowexw.hpp"
-#include "hooks/load_text_script.hpp"
-#include "hooks/load_text_script_wrapper.hpp"
-
 #include "hooks/decompress_mzx.hpp"
+#include "hooks/load_text_script_wrapper.hpp"
+#include "hooks/signatures.h"
 
+#include <cstdarg>
+#include <cstdio>
 
-// #include "anonymouscode_data/src/lib.rs.h"
-
-void Init()
+namespace Game {
+void log(const char* message, ...) noexcept
 {
-    // bool is_debug = true;
-    bool is_debug = false;
-
-    const auto* LOG_FILE = L"log.txt";
-    const auto LOG_LEVEL = is_debug ? LogLevel::Debug : LogLevel::Silent;
-
-    Logger::GetInstance().init(LOG_FILE, LOG_LEVEL);
-
-    Logger::Info("----------- WoH CHS Started -------------");
-
-    if (!is_debug)
-        Window::HookCreateWindowExW::g_obj.InitHook();
-
-    if (std::filesystem::exists("fonts/remapped.txt")) {
-        Game::HookTextLoad::g_obj.AddData("fonts/remapped.txt");
-    } else {
-        // Use internal data
-        Game::HookTextLoad::g_obj.AddData("");
+    FILE* file{};
+    if (fopen_s(&file, "WoH_CHS.log", "a") == 0) {
+        va_list args;
+        va_start(args, message);
+        std::vfprintf(file, message, args);
+        va_end(args);
+        std::fputc('\n', file);
+        std::fclose(file);
     }
-    Game::HookTextLoad::g_obj.InitHook();
-
-    Game::HookTextLoadWrapper::g_obj.InitHook();
-
-    Game::HookDecompressMZX::g_obj.InitHook();
-
-    // MessageBoxA(nullptr, "HookTextLoadWrapper Hooked", "WoH CHS", MB_OK);
-
-    Logger::Info("WoH CHS All Hooks Loaded");
 }
 
-void Destroy()
+bool install() noexcept
 {
-    // kdata::release_resource();
+    try {
+        const auto base = reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
+        const auto dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+        const auto nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
+        const auto targets = resolve({base, nt->OptionalHeader.SizeOfImage});
+        log("SIG: script=%08lX allocator=%08lX mzx=%08lX", targets.script, targets.allocate, targets.mzx);
+
+        resources = std::make_unique<Resources>(L".", L".");
+        log("Chapter images: %zu/4 ready", resources->chapters.size());
+        if (!resources->chapterError.empty())
+            log("Chapter images disabled: %s", resources->chapterError.c_str());
+        log("Script: %zu compressed -> %zu translated, %zu font pages",
+            resources->original.size(), resources->translation.size(), resources->fonts.size());
+        loadScript = reinterpret_cast<LoadScript>(base + targets.script);
+        allocate = reinterpret_cast<Allocate>(base + targets.allocate);
+        decompressMZX = reinterpret_cast<DecompressMZX>(base + targets.mzx);
+
+        Transaction transaction;
+        transaction.attach(loadScript, replaceScript);
+        transaction.attach(decompressMZX, replaceFont);
+        auto result = transaction.commit();
+        if (!result) {
+            log("Hooks installed");
+            return true;
+        }
+        log("Detours failed: %ld", result);
+    } catch (const std::exception& error) {
+        log("Patch disabled: %s", error.what());
+    }
+    resources.reset();
+    return false;
+}
 }
 
-
-[[maybe_unused]]
-BOOL WINAPI
-DllMain(HINSTANCE hWnd, DWORD reason, LPVOID lpReserved)
+BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID)
 {
-    switch (reason)
-    {
-    case DLL_PROCESS_ATTACH:
-        Init();
-        break;
-    case DLL_PROCESS_DETACH:
-        Destroy();
-        break;
-    case DLL_THREAD_ATTACH:
-    case DLL_THREAD_DETACH:
-    default:
-        break;
+    if (reason == DLL_PROCESS_ATTACH && !DetourIsHelperProcess()) {
+        DetourRestoreAfterWith();
+        Game::Transaction transaction;
+        transaction.attach(Game::createWindow, Game::onWindow);
+        auto status = transaction.commit();
+        Game::log("WoH CHS window hook: %ld", status);
     }
-
     return TRUE;
 }
 
-// Detour needs at least on exported function
-extern "C"
-__declspec(dllexport)
-int WINAPI KurikoPatches() { return 0; }
+extern "C" __declspec(dllexport) int WINAPI KurikoPatches() { return 0; }

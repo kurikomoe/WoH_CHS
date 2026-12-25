@@ -1,69 +1,53 @@
 cmake_minimum_required(VERSION 3.20)
+if(DEFINED ENV{VCPKG_ROOT})
+    file(TO_CMAKE_PATH "$ENV{VCPKG_ROOT}" vcpkg_root)
+    set(CMAKE_TOOLCHAIN_FILE "${vcpkg_root}/scripts/buildsystems/vcpkg.cmake" CACHE FILEPATH "vcpkg")
+endif()
+set(VCPKG_TARGET_TRIPLET x64-windows-static CACHE STRING "Target triplet")
+project(WoH_CHS LANGUAGES CXX)
 
-# set(CMAKE_GENERATOR_PLATFORM "Win32" CACHE STRING "Platform toolset")
-set(CMAKE_CXX_STANDARD 20 CACHE STRING "C++ standard")
-
-
-set(CMAKE_TOOLCHAIN_FILE ${CMAKE_SOURCE_DIR}/vcpkg/scripts/buildsystems/vcpkg.cmake CACHE STRING "Vcpkg toolchain file")
-set(CMAKE_EXPORT_COMPILE_COMMANDS CACHE STRING ON)
-
-# --------------------------------------------------------------
-project(HookTest VERSION 0.1.0 LANGUAGES C CXX)
-
-# set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /D UNICODE")
-if(CMAKE_BUILD_TYPE STREQUAL "Debug")
-        add_definitions(-DDEBUG)
+if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+    message(FATAL_ERROR "Use an x64 MSVC toolchain")
+endif()
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+add_compile_options(/utf-8 /W4)
+add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)
+if(VCPKG_TARGET_TRIPLET STREQUAL "x64-windows-static")
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
-# Find detours
-find_path(DETOURS_INCLUDE_DIRS "detours/detours.h")
-find_library(DETOURS_LIBRARY detours REQUIRED)
+find_path(DETOURS_INCLUDE_DIRS "detours/detours.h" REQUIRED)
+find_library(DETOURS_RELEASE detours PATHS "${DETOURS_INCLUDE_DIRS}/../lib" NO_DEFAULT_PATH REQUIRED)
+find_library(DETOURS_DEBUG detours PATHS "${DETOURS_INCLUDE_DIRS}/../debug/lib" NO_DEFAULT_PATH REQUIRED)
+set_source_files_properties(data/remapped.cpp PROPERTIES COMPILE_OPTIONS /wd4125)
 
-set(LAUNCHER_NAME WoH)
+add_executable(WoH_CHS WIN32 launcher.cpp)
+add_library(woh_patch STATIC data/remapped.cpp hooks/signatures.cpp hooks/resources.cpp hooks/chapters.cpp)
+add_library(WoH_data SHARED dll.cpp)
+target_link_libraries(WoH_data PRIVATE woh_patch)
+foreach(target WoH_CHS WoH_data)
+    target_include_directories(${target} PRIVATE ${DETOURS_INCLUDE_DIRS})
+    target_link_libraries(${target} PRIVATE optimized ${DETOURS_RELEASE} debug ${DETOURS_DEBUG})
+endforeach()
 
-# Main, aka target
-add_executable(${LAUNCHER_NAME} WIN32
-        resources/app.o
-        launcher.cpp
-)
-target_include_directories(${LAUNCHER_NAME} PUBLIC ${DETOURS_INCLUDE_DIRS})
-target_link_libraries(${LAUNCHER_NAME} PUBLIC ${DETOURS_LIBRARY})
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(woh_tests tests.cpp)
+    target_link_libraries(woh_tests PRIVATE woh_patch)
+    add_test(NAME woh_tests COMMAND woh_tests "${CMAKE_CURRENT_SOURCE_DIR}/../../Analysis/ida/WoH.exe.unpacked.exe")
+endif()
 
-set_property(TARGET ${LAUNCHER_NAME} PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
-
-
-set(LIB_NAME WoH_data)
-add_library(${LIB_NAME} SHARED
-        dll.cpp
-        ./data/woh_chs_fixed.cpp
-        # ./data/mapping.cpp
-        ./data/remapped.cpp
-        utils/kutils.cpp
-        utils/log.cpp
-        hooks/hookbase.h
-        #        config.cpp
-)
-set_property(TARGET ${LIB_NAME} PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
-
-target_include_directories(${LIB_NAME} PRIVATE utils hooks)
-
-target_include_directories(${LIB_NAME} PRIVATE ${DETOURS_INCLUDE_DIRS})
-target_link_libraries(${LIB_NAME} PRIVATE ${DETOURS_LIBRARY})
-
-find_package(nlohmann_json CONFIG REQUIRED)
-target_link_libraries(${LIB_NAME} PRIVATE nlohmann_json::nlohmann_json)
-
-# set(KDATA_INCLUDE_DIRS
-#         "${CMAKE_SOURCE_DIR}"
-#         "${CMAKE_SOURCE_DIR}/../data/target/i686-pc-windows-msvc/cxxbridge"
-# )
-
-# set(KDATA_LIBS kernel32.lib advapi32.lib bcrypt.lib ntdll.lib userenv.lib ws2_32.lib msvcrt.lib)
-# if (CMAKE_BUILD_TYPE STREQUAL "Release")
-#     set(KDATA_LIBS ${KDATA_LIBS} "${CMAKE_SOURCE_DIR}/../data/target/i686-pc-windows-msvc/release/kdata.lib")
-# else()
-#     set(KDATA_LIBS ${KDATA_LIBS} "${CMAKE_SOURCE_DIR}/../data/target/i686-pc-windows-msvc/debug/kdata.lib")
-# endif()
-
-# target_include_directories(anonymouscode_chs PRIVATE ${KDATA_INCLUDE_DIRS})
-# target_link_libraries(anonymouscode_chs PRIVATE ${KDATA_LIBS})
+# Package the matching translation and fonts together. Never ship a game executable.
+install(TARGETS WoH_CHS WoH_data RUNTIME DESTINATION .)
+install(FILES README.txt "../release 1.0.4/steam_appid.txt" DESTINATION .)
+foreach(id 0416 0417 0420 0421)
+    install(FILES "../../image/${id}_img${id}.mzp" DESTINATION chapters RENAME "img${id}.mzp")
+endforeach()
+install(FILES "${DETOURS_INCLUDE_DIRS}/../share/detours/copyright" DESTINATION . RENAME Detours-LICENSE.txt)
+install(CODE "file(ARCHIVE_EXTRACT INPUT \"${CMAKE_CURRENT_SOURCE_DIR}/../../new_font_build/fonts_patch.7z\"
+    DESTINATION \"\${CMAKE_INSTALL_PREFIX}\" PATTERNS \"fonts/*\")")
+set(CPACK_GENERATOR 7Z)
+set(CPACK_PACKAGE_FILE_NAME WoH_CHS-SIG-x64)
+set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY OFF)
+include(CPack)

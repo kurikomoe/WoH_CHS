@@ -1,58 +1,39 @@
-//
-// Created by Kuriko on 2023/9/19.
-//
-
 #pragma once
 
-#include <windows.h>
-#include <format>
+#include "runtime.h"
 
-#include "utils/log.h"
-#include "hooks/hookbase.h"
-#include "hooks/data/data.h"
-#include "load_text_script.hpp"
+namespace Game {
+using LoadScript = int32_t(__fastcall*)(void**, uint32_t*, const void*, uint32_t, uintptr_t, uintptr_t);
+using Allocate = void*(__cdecl*)(size_t);
+inline LoadScript loadScript;
+inline Allocate allocate;
 
-namespace Game::HookTextLoadWrapper {
-    using namespace data;
-
-    static auto logger = Logger::GetLogger("Game::HookLoadTextWrapper");
-
-    using TFnType = int64_t (__fastcall *)(void** dst, void* a2, void* buffer, uint32_t nSize, int64_t a5, int64_t a6);
-
-    int64_t __fastcall DetourFunction(void** dst, void* a2, void* buffer, uint32_t nSize, int64_t a5, int64_t a6);
-
-    using HFnType = decltype(DetourFunction);
-
-    static class TextLoadWrapperHook : public HookAddressBase<TFnType, HFnType> {
-    public:
-        TextLoadWrapperHook() : HookAddressBase(nullptr, 0xc5670) {
-        }
-
-        void InitHook() override {
-            logger.Debug(L"TextLoadWrapperHook::InitHook called");
-            BaseInitHook(DetourFunction);
-            logger.Debug(std::format("TextLoadWrapperHook::InitHook: Address: 0x{:x}", (intptr_t) this->GetOrigFnPtr()));
-        }
-    } g_obj;
-
-    int64_t __fastcall DetourFunction(void** dst, void* a2, void* buffer, uint32_t nSize, int64_t a5, int64_t a6) {
-        // logger.Debug("Enter TextLoad wrapper");
-        // logger.Debug("TextLoad wrapper called");
-
-        auto ret = g_obj.GetOrigFnPtr()(dst, a2, buffer, nSize, a5, a6);
-
-        // script_text_zc.ctd, size: 0xc4db5
-        if (nSize == 0xc4db5) {
-            logger.Debug(std::format("size: 0x{:x}, found script_text_zc.ctd in wrapper", nSize));
-            if (Game::HookTextLoad::g_obj.new_buffer == nullptr) {
-                logger.Debug("Invalid new_buffer address");
-            } else {
-                *dst = Game::HookTextLoad::g_obj.new_buffer;
-            }
-        }
-
-        // logger.Debug("TextLoad wrapper Finished");
-        return ret;
+// The LenZu success branch writes both outputs and transfers ownership to the
+// caller. Use the same allocator, without decoding and leaking the old buffer.
+inline int32_t __fastcall replaceScript(void** out, uint32_t* length, const void* src,
+                                       uint32_t size, uintptr_t a5, uintptr_t a6)
+{
+    // This dispatcher handles both mrgd00 images and LenZu scripts. Keep the
+    // image decoder and all output allocation in the game.
+    if (const auto* chapter = resources->findChapter(src, size)) {
+        const auto& image = chapter->translated;
+        auto status = loadScript(out, length, image.data(), static_cast<uint32_t>(image.size()), a5, a6);
+        log("img%04d.mzp: decoder status %d", chapter->id, status);
+        return status;
     }
+    if (out && length && resources->isScript(src, size)) {
+        const auto& text = resources->translation;
+        constexpr size_t padding = 100;
+        auto buffer = static_cast<char*>(allocate(text.size() + padding));
+        if (buffer) {
+            std::memcpy(buffer, text.data(), text.size());
+            std::memset(buffer + text.size(), 0, padding);
+            *out = buffer;
+            *length = static_cast<uint32_t>(text.size());
+            log("script_text_zc.ctd replaced");
+            return 0;
+        }
+    }
+    return loadScript(out, length, src, size, a5, a6);
 }
-
+}

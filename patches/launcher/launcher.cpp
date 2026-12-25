@@ -1,83 +1,42 @@
-//#pragma comment(linker, "/subsystem:\"Windows\" /entry:\"mainCRTStartup\"")
 #include <windows.h>
-#include <string>
-#include <filesystem>
-#include <shellapi.h>
-
 #include <detours/detours.h>
-#include <iostream>
+#include <filesystem>
+#include <string>
+#include <format>
 
 namespace fs = std::filesystem;
 
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR args, int)
+{
+    wchar_t self[MAX_PATH]{};
+    if (GetModuleFileNameW(nullptr, self, MAX_PATH) >= MAX_PATH || !*self)
+        return 1;
+    const auto dir = fs::path(self).parent_path();
+    if (!SetCurrentDirectoryW(dir.c_str()) || !fs::is_regular_file(dir / L"WoH_data.dll")) {
+        MessageBoxW(nullptr, L"请将 WoH_data.dll 放在启动器旁。", L"WoH CHS", MB_ICONERROR);
+        return 1;
+    }
 
-int WINAPI wWinMain(
-    _In_ HINSTANCE hInstance,
-    _In_opt_ HINSTANCE hPrevInstance,
-    _In_ LPWSTR lpwCmdLine,
-    _In_ int nShowCmd
-) {
-    WCHAR working_path[MAX_PATH];
-    GetModuleFileNameW(nullptr, working_path, MAX_PATH);
-
-    fs::path path(working_path);
-
-    LPCSTR dll_path = "woh_data.dll";
-
-    LPCWSTR target_exe_path = L"WoH.steam.exe";
-
-    STARTUPINFOW si;
-    PROCESS_INFORMATION pi;
-
-    ZeroMemory(&si, sizeof(si));
-    ZeroMemory(&pi, sizeof(pi));
-
-    si.cb = sizeof(si);
-
-    DWORD dwFlags = CREATE_DEFAULT_ERROR_MODE | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT;
-
+    // Also support installations with the old launcher named WoH.exe.
+    const auto game = dir / (fs::path(self).filename() == L"WoH.exe" ? L"WoH.steam.exe" : L"WoH.exe");
+    if (!fs::is_regular_file(game) || fs::equivalent(self, game)) {
+        MessageBoxW(nullptr, game.c_str(), L"找不到游戏主程序", MB_ICONERROR);
+        return 1;
+    }
+    auto command = std::format(L"\"{}\" {}", game.wstring(), args);
+    STARTUPINFOW si{sizeof(si)};
+    PROCESS_INFORMATION pi{};
     SetEnvironmentVariableW(L"KDEBUG", L"1");
-    LPWCH env = GetEnvironmentStringsW();
-    if (!env) return {};
-    size_t len = 0;
-    for (LPWCH p = env; !(p[0] == L'\0' && p[1] == L'\0'); ++p) {
-        ++len;
+    if (!DetourCreateProcessWithDllExW(game.c_str(), command.data(), nullptr, nullptr,
+            FALSE, CREATE_DEFAULT_ERROR_MODE, nullptr, dir.c_str(), &si, &pi, "WoH_data.dll", nullptr)) {
+        auto message = std::format(L"无法启动游戏，错误码 {}。", GetLastError());
+        MessageBoxW(nullptr, message.c_str(), L"WoH CHS", MB_ICONERROR);
+        return 1;
     }
-    std::vector<wchar_t> buf;
-    buf.reserve(len + 64);
-    for (size_t i = 0; i < len; ++i) buf.push_back(env[i]);
-    FreeEnvironmentStringsW(env);
-    const wchar_t add[] = L"KDEBUG=1";
-    for (wchar_t c : add) buf.push_back(c);
-    buf.push_back(L'\0');
-    if (buf.empty() || buf.back() != L'\0') buf.push_back(L'\0');
-    buf.push_back(L'\0');
-
-    // Change the working directory to the directory containing the DLL.
-    SetCurrentDirectoryW(path.parent_path().wstring().c_str());
-
-    SetLastError(0);
-    if (!DetourCreateProcessWithDllExW(
-            target_exe_path,
-            lpwCmdLine,
-            nullptr,
-            nullptr,
-            true,
-            dwFlags,
-            buf.data(),
-            nullptr,
-            &si,
-            &pi,
-            dll_path,
-            nullptr)) {
-        auto dwError = GetLastError();
-        printf("DetourCreateProcessWithDllEx failed with error %ld\n", dwError);
-
-        ExitProcess(9009);
-    }
-
-    ResumeThread(pi.hThread);
-
+    CloseHandle(pi.hThread);
     WaitForSingleObject(pi.hProcess, INFINITE);
-
-    return 0;
+    DWORD result = 1;
+    GetExitCodeProcess(pi.hProcess, &result);
+    CloseHandle(pi.hProcess);
+    return static_cast<int>(result);
 }

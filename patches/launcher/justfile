@@ -1,19 +1,22 @@
 setup:
-    # cmake -A Win32  -B build .
-    cmake -B build .
+    cmake -S . -B build -A x64
 
 release:
-    cmake --build build --config Release -j
+    cmake --build build --config Release
 
 build:
-    cmake --build build --config Debug -j
+    cmake --build build --config Debug
+
+test: release
+    ctest --test-dir build -C Release --output-on-failure
+
+package: test
+    cpack --config build/CPackConfig.cmake -C Release -B build
 
 run: release
-    cp build/release/WoH_data.dll ../../Game
-    cp build/release/WoH.exe ../../Game
-    ../../Game/WoH.exe
+    cmake --install build --config Release --prefix ../../Game
+    ../../Game/WoH_CHS.exe
 
 dev: build
-    cp build/debug/WoH_data.dll ../../Game
-    cp build/debug/WoH.exe ../../Game
-    KDEBUG=ON ../../Game/WoH.exe
+    cmake --install build --config Debug --prefix ../../Game
+    ../../Game/WoH_CHS.exe
